@@ -12,6 +12,7 @@ services:
 
   backend:
     build: ./backend
+    image: hannoshift-backend:latest
     container_name: hannoshift-backend
     restart: always
     depends_on:
@@ -28,6 +29,7 @@ services:
 
   report-service:
     build: ./report-service
+    image: hannoshift-backend:latest
     container_name: hannoshift-report
     restart: always
     ports:
