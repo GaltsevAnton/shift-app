@@ -8,6 +8,7 @@ import com.shiftapp.preferences.PreferenceRepository;
 import com.shiftapp.preferences.ShiftSlot;
 import com.shiftapp.preferences.ShiftSlotRepository;
 import com.shiftapp.restaurants.RestaurantRepository;
+import com.shiftapp.settings.breakrule.BreakCalcService;
 import com.shiftapp.users.UserRepository;
 import com.shiftapp.weeks.dto.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,6 +31,7 @@ public class WeekService {
     private final ShiftSlotRepository     slotRepository;
     private final AuditLogService         auditLogService;
     private final ObjectMapper            objectMapper;
+    private final BreakCalcService        breakCalcService;
 
     public WeekService(WeekStatusRepository weekStatusRepository,
                        RestaurantRepository restaurantRepository,
@@ -37,7 +39,8 @@ public class WeekService {
                        PreferenceRepository preferenceRepository,
                        ShiftSlotRepository slotRepository,
                        AuditLogService auditLogService,
-                       ObjectMapper objectMapper) {
+                       ObjectMapper objectMapper,
+                       BreakCalcService breakCalcService) {
         this.weekStatusRepository = weekStatusRepository;
         this.restaurantRepository = restaurantRepository;
         this.userRepository       = userRepository;
@@ -45,6 +48,7 @@ public class WeekService {
         this.slotRepository       = slotRepository;
         this.auditLogService      = auditLogService;
         this.objectMapper         = objectMapper;
+        this.breakCalcService     = breakCalcService;
     }
 
     // ===== helpers =====
@@ -200,6 +204,7 @@ public class WeekService {
             throw new IllegalArgumentException("User belongs to another restaurant");
 
         var restaurant = restaurantRepository.findById(restaurantId).orElseThrow();
+        var breakRules = breakCalcService.rules(restaurantId);   // перерыв «自動» → число по текущим правилам
 
         for (var d : req.getDays()) {
             if (d.getDate().isBefore(ws) || d.getDate().isAfter(we))
@@ -239,6 +244,7 @@ public class WeekService {
                 slot.setLast(false); // сотрудник не может выставить Last
                 slot.setEndTime(d.getEndTime());
                 slot.setWorkplace(null);
+                breakCalcService.freezeSlot(slot, breakRules);
                 p.getSlots().add(slot);
             }
             preferenceRepository.save(p);
@@ -266,6 +272,7 @@ public class WeekService {
         for (Preference p : src) srcMap.put(p.getWorkDate(), p);
 
         var restaurant = restaurantRepository.findById(restaurantId).orElseThrow();
+        var breakRules = breakCalcService.rules(restaurantId);
 
         int copied = 0;
         for (int i = 0; i < 7; i++) {
@@ -305,6 +312,7 @@ public class WeekService {
                     copy.setEndTime(null);
                     copy.setLast(false);
                     copy.setWorkplace(null);
+                    breakCalcService.freezeSlot(copy, breakRules);
                     to.getSlots().add(copy);
                 } else {
                     // без L — копируем все слоты как есть
@@ -317,6 +325,8 @@ public class WeekService {
                         copy.setEndTime(s.getEndTime());
                         copy.setLast(false);
                         copy.setWorkplace(s.getWorkplace());
+                        copy.setBreakOverrideMinutes(s.getBreakOverrideMinutes()); // перерыв переносится как есть
+                        breakCalcService.freezeSlot(copy, breakRules);
                         to.getSlots().add(copy);
                     }
                 }
@@ -407,6 +417,7 @@ public class WeekService {
             throw new IllegalArgumentException("User belongs to another restaurant");
 
         var restaurant = restaurantRepository.findById(restaurantId).orElseThrow();
+        var breakRules = breakCalcService.rules(restaurantId);   // перерыв «自動» → число по текущим правилам
 
         for (var d : req.getDays()) {
             if (d.getDate().isBefore(ws) || d.getDate().isAfter(we))
@@ -439,6 +450,7 @@ public class WeekService {
                     slot.setWorkplace(si.getWorkplace());
                     slot.setNextDay(si.isLast() ? false : si.isNextDay());
                     slot.setBreakOverrideMinutes(si.getBreakOverrideMinutes());
+                    breakCalcService.freezeSlot(slot, breakRules);
                     p.getSlots().add(slot);
                 }
             }
@@ -455,6 +467,7 @@ public class WeekService {
             throw new IllegalArgumentException("User belongs to another restaurant");
 
         var restaurant = restaurantRepository.findById(restaurantId).orElseThrow();
+        var breakRules = breakCalcService.rules(restaurantId);   // перерыв «自動» → число по текущим правилам
 
         LocalDate date = req.getDate();
         Preference p = preferenceRepository.findByUser_IdAndWorkDate(userId, date)
@@ -489,6 +502,7 @@ public class WeekService {
                 slot.setWorkplace(si.getWorkplace());
                 slot.setNextDay(si.isLast() ? false : si.isNextDay());
                 slot.setBreakOverrideMinutes(si.getBreakOverrideMinutes());
+                breakCalcService.freezeSlot(slot, breakRules);
                 p.getSlots().add(slot);
             }
         }

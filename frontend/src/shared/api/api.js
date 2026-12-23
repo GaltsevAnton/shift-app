@@ -296,10 +296,10 @@ export const api = {
   reportAttendanceList: (ym) =>
     fetchBlob(`/api/manager/reports/attendance/list?ym=${ym}`),
 
-  reportAttendanceSessions: (from, to, userIds, visibleColumns) =>
+  reportAttendanceSessions: (from, to, userIds, visibleColumns, overtimeThresholdMinutes = null) =>
     fetchBlob(`/api/manager/reports/attendance/sessions?from=${from}&to=${to}`, {
       method: "POST",
-      body: JSON.stringify({ userIds: userIds || [], visibleColumns: visibleColumns || [] }),
+      body: JSON.stringify({ userIds: userIds || [], visibleColumns: visibleColumns || [], overtimeThresholdMinutes }),
     }),
 
   // options: { columns: [...], rows: [...], showColors } — настройки отображения экрана
@@ -311,6 +311,7 @@ export const api = {
         columns:    options.columns ?? null,
         rows:       options.rows ?? null,
         showColors: options.showColors ?? true,
+        overtimeThresholdMinutes: options.overtimeThresholdMinutes ?? null,
       }),
     }),
     
@@ -378,6 +379,12 @@ export const api = {
 
   notificationPreferencesSet: (prefs) =>
     request("/api/manager/notifications/preferences", { method: "POST", body: prefs }),
+
+  // ===== 残業設定（所定労働時間）— GET: все менеджеры, PUT: только ADMIN =====
+  settingsWorkGet: () =>
+    request("/api/manager/settings/work"),
+  settingsWorkSet: (overtimeThresholdMinutes) =>
+    request("/api/manager/settings/work", { method: "PUT", body: { overtimeThresholdMinutes } }),
 
   notificationSettingsGet: () =>
     request("/api/manager/notifications/settings"),

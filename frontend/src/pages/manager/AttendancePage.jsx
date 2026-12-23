@@ -30,7 +30,7 @@ const SORT_FIELDS = [
 
 const SORTABLE_LIST_KEYS = new Set([
   "scheduledInDate", "actualInDate", "inOvertimeTime",
-  "scheduledOutDate", "actualOutDate", "outOvertimeTime", "overtimeTime",
+  "scheduledOutDate", "actualOutDate", "outOvertimeTime", "overtimeTime", "fixedOvertime",
 ]);
 
 const STATUS_FILTER_ITEMS = [
@@ -46,6 +46,7 @@ const COL_ITEMS = [
   { value: "number",     label: "№" },
   { value: "position",   label: "職種・役職" },
   { value: "department", label: "部署" },
+  { value: "off",        label: "公休" },   // столбец справа: дни без смены в シフト管理 (как 公休日数 там)
 ];
 const ROW_ITEMS = [
   { value: "in",    label: "出勤" },
@@ -53,18 +54,32 @@ const ROW_ITEMS = [
   { value: "gross", label: "拘束" },
   { value: "break", label: "休憩" },
   { value: "work",  label: "実働" },
+  { value: "overtime", label: "残業" },   // строка на день: 実働 − 所定労働時間（設定）
   { value: "note",  label: "状況" },
 ];
 const ROW_LABEL        = Object.fromEntries(ROW_ITEMS.map(i => [i.value, i.label]));
 const SESSION_ROW_KEYS = ["in", "out", "gross", "break", "work"];
 
 
+// Цвет фона 休憩 по длительности (при 色分け表示). Другие значения — красным, 0分 — без цвета
+const BREAK_COLORS = [
+  { minutes: 30,  bg: "#fce7f3", label: "30分" },        // светло-розовый
+  { minutes: 60,  bg: "#efe3d3", label: "1時間" },       // светло-коричневый
+  { minutes: 80,  bg: "#dff3d6", label: "1時間20分" },   // светло-зелёный
+  { minutes: 320, bg: "#ece6fb", label: "5時間20分" },   // светло-фиолетовый
+];
+const BREAK_COLOR_OTHER = "#fecdd3";                    // прочее — красный
+function breakColor(mins) {
+  if (!mins) return null;
+  return BREAK_COLORS.find(b => b.minutes === mins)?.bg || BREAK_COLOR_OTHER;
+}
+
 const COLOR_FILTER_ITEMS = [
-  { value: "green",   label: "時間通り",           swatch: "#dcfce7" },
+  { value: "green",   label: "時間通り",           swatch: "#ddeffc" },
   { value: "red",     label: "遅刻（出勤）",       swatch: "#fee2e2" },
   { value: "yellow",  label: "早退（退勤）",       swatch: "#fef9c3" },
-  { value: "blue",    label: "シフト予定あり",     swatch: "#e0f2fe" },
-  { value: "gray",    label: "シフトなし・出勤あり", swatch: "#f1f5f9" },
+  { value: "blue",    label: "シフト予定あり",     swatch: "#ddeffc" },
+  { value: "gray",    label: "シフトなし・出勤あり", swatch: "#ffffff" },
 ];
 
 /* ─── helpers ───────────────────────────────────────────── */
@@ -138,7 +153,7 @@ function buildSessionsFromRecords(records) {
       } else if (cur) {
         if (r.recordType === "BREAK_START") cur.breakStart = r.recordedAt;
         if (r.recordType === "BREAK_END")   cur.breakEnd   = r.recordedAt;
-        if (r.recordType === "CLOCK_OUT") { cur.clockOut = r.recordedAt; sessions.push(cur); cur = null; }
+        if (r.recordType === "CLOCK_OUT") { cur.clockOut = r.recordedAt; cur.autoBreakMinutes = r.autoBreakMinutes ?? null; sessions.push(cur); cur = null; }
       }
     }
     if (cur) sessions.push(cur);
@@ -278,6 +293,8 @@ function computeSessionOfficial(session, slot, workDate, breakRules = []) {
     if (session.breakStart && session.breakEnd) {
       const rawMin = Math.round((new Date(session.breakEnd) - new Date(session.breakStart)) / 60000);
       officialBreakMinutes = rawMin > 0 ? rawMin : 0; // старая логика: точный факт, без округления
+    } else if (session.autoBreakMinutes !== null && session.autoBreakMinutes !== undefined) {
+      officialBreakMinutes = session.autoBreakMinutes; // день без смены — перерыв, сохранённый при 退勤
     } else if (officialIn && officialOut) {
       const grossMin = Math.round((officialOut - officialIn) / 60000);
       officialBreakMinutes = autoBreakMinutesByGross(grossMin, breakRules);
@@ -290,8 +307,9 @@ function computeSessionOfficial(session, slot, workDate, breakRules = []) {
     workMin = Math.max(grossMin - officialBreakMinutes, 0);
   }
 
-  const inColor  = !clockInDate  ? null : (!hasPlan ? "#f1f5f9" : (lateIn   ? "#fee2e2" : "#dcfce7"));
-  const outColor = !clockOutDate ? null : (!hasPlan ? "#f1f5f9" : (earlyOut ? "#fef9c3" : "#dcfce7"));
+  // как в Excel: вовремя — светло-голубой, 遅刻 — красный, 早退 — жёлтый, без смены — без заливки
+  const inColor  = !clockInDate  ? null : (!hasPlan ? null : (lateIn   ? "#fee2e2" : "#ddeffc"));
+  const outColor = !clockOutDate ? null : (!hasPlan ? null : (earlyOut ? "#fef9c3" : "#ddeffc"));
 
   return { officialIn, officialOut, officialBreakMinutes, workMin, hasPlan, lateIn, earlyOut, inColor, outColor };
 }
@@ -606,17 +624,33 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [shiftMap, setShiftMap] = useState({});
   const [breakRules, setBreakRules] = useState([]);
-  const [visibleRows, setVisibleRows] = useState(
-    () => loadFilterSet("attRowVisibility") || new Set(ROW_ITEMS.map(i => i.value))
-  );
+  const [visibleRows, setVisibleRows] = useState(() => {
+    const saved = loadFilterSet("attRowVisibility");
+    if (!saved) return new Set(ROW_ITEMS.map(i => i.value));
+    // строка 残業 добавлена 2026-10-28 — у тех, кто уже сохранял 表示行, включаем её один раз
+    try {
+      if (!localStorage.getItem("attRowOvertimeAdded")) {
+        saved.add("overtime");
+        localStorage.setItem("attRowOvertimeAdded", "1");
+      }
+    } catch { /* ignore */ }
+    return saved;
+  });
+  // 所定労働時間（1日, мин）из 設定 → 残業 = 実働 − это значение. null — ещё не загружено / ошибка
+  const [otThreshold, setOtThreshold] = useState(null);
+  useEffect(() => {
+    api.settingsWorkGet()
+      .then(r => setOtThreshold(Number.isFinite(r?.overtimeThresholdMinutes) ? r.overtimeThresholdMinutes : null))
+      .catch(() => setOtThreshold(null));
+  }, []);
   const [showColors, setShowColors] = useState(() => localStorage.getItem("attShowColors") !== "0");
   // 表示列: №・職種・役職・部署 — влияет и на экран, и на Excel
   const [colVisibility, setColVisibility] = useState(() => {
     try {
       const raw = localStorage.getItem("attColVisibility");
-      return raw ? { number: true, position: true, department: true, ...JSON.parse(raw) }
-                 : { number: true, position: true, department: true };
-    } catch { return { number: true, position: true, department: true }; }
+      return raw ? { number: true, position: true, department: true, off: true, ...JSON.parse(raw) }
+                 : { number: true, position: true, department: true, off: true };
+    } catch { return { number: true, position: true, department: true, off: true }; }
   });
   useEffect(() => {
     try { localStorage.setItem("attColVisibility", JSON.stringify(colVisibility)); } catch { /* ignore */ }
@@ -672,11 +706,21 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
     { key: "actualBreakTime",  value: "actualBreakTime",  label: "休憩時間（実績）" },
     { key: "workTime",         value: "workTime",         label: "実働時間" },
     { key: "overtimeTime",     value: "overtimeTime",     label: "残業時間（合計）" },
+    { key: "fixedOvertime",    value: "fixedOvertime",    label: "残業（所定超過）" },
     { key: "shiftPlan",        value: "shiftPlan",        label: "シフト（予定）" },
   ];
-  const [visibleListCols, setVisibleListCols] = useState(
-    () => loadFilterSet("attListCols") || new Set(LIST_COLUMNS.map(c => c.key))
-  );
+  const [visibleListCols, setVisibleListCols] = useState(() => {
+    const saved = loadFilterSet("attListCols");
+    if (!saved) return new Set(LIST_COLUMNS.map(c => c.key));
+    // колонка 残業（所定超過）добавлена 2026-10-28 — включаем её один раз
+    try {
+      if (!localStorage.getItem("attListFixedOtAdded")) {
+        saved.add("fixedOvertime");
+        localStorage.setItem("attListFixedOtAdded", "1");
+      }
+    } catch { /* ignore */ }
+    return saved;
+  });
 
   /* ── persist ── */
   useEffect(() => { localStorage.setItem("attPageMode", pageMode); }, [pageMode]);
@@ -895,6 +939,7 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
                                   calcInOvertimeMinutes(s, s.slot, s.workDate),
                                   calcOutOvertimeMinutes(s, s.slot, s.workDate)
                                 );
+      case "fixedOvertime":    return calcFixedOvertimeMinutes(s);
       default:                 return null;
     }
   }
@@ -931,7 +976,7 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
         } else if (cur) {
           if (r.recordType === "BREAK_START") cur.breakStart = r.recordedAt;
           if (r.recordType === "BREAK_END")   cur.breakEnd   = r.recordedAt;
-          if (r.recordType === "CLOCK_OUT") { cur.clockOut = r.recordedAt; rawSessions.push(cur); cur = null; }
+          if (r.recordType === "CLOCK_OUT") { cur.clockOut = r.recordedAt; cur.autoBreakMinutes = r.autoBreakMinutes ?? null; rawSessions.push(cur); cur = null; }
         }
       }
       if (cur) rawSessions.push(cur);
@@ -984,10 +1029,14 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
     if (!instant) return "--:--";
     return new Date(instant).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" });
   }
+  // 休憩（実績）= пробитый перерыв, округлённый ВВЕРХ до 30 минут (минимум 30):
+  // 1〜30分 → 30, 31〜60分 → 60, 61〜90分 → 90 … Не пробивал — null (берётся перерыв по 休憩ルール)
   function rawBreakMinutes(session) {
     if (!session.breakStart || !session.breakEnd) return null;
-    const mins = Math.round((new Date(session.breakEnd) - new Date(session.breakStart)) / 60000);
-    return mins > 0 ? mins : 0;
+    // считаем по минутам, как время видно на экране (секунды отбрасываем: 13:56:50〜14:26:10 = 30分)
+    const toMin = iso => Math.floor(new Date(iso).getTime() / 60000);
+    const mins = toMin(session.breakEnd) - toMin(session.breakStart);
+    return Math.max(Math.ceil(mins / 30), 1) * 30;
   }
   // 拘束時間 = 出勤時刻（丸め後）から退勤時刻（丸め後）までの時間（休憩を含む、差し引かない）
   function rawActualGrossMinutes(session) {
@@ -1005,6 +1054,12 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
     const brk = raw !== null ? raw : (session.info?.officialBreakMinutes ?? 0);
     const mins = gross - brk;
     return mins > 0 ? mins : 0;
+  }
+  // リスト: 残業（所定超過）= 実働時間 − 所定労働時間（設定）, по строке-смене
+  function calcFixedOvertimeMinutes(session) {
+    if (otThreshold === null) return null;
+    const worked = rawActualWorkedMinutes(session);
+    return worked === null ? null : Math.max(worked - otThreshold, 0);
   }
   // 予定の出退勤時刻（Date, nextDay跨ぎ考慮）を返す。planなしなら {planStart:null, planEnd:null}
   function computePlanBounds(slot, workDate) {
@@ -1097,7 +1152,7 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
     if (!listRange.from || !listRange.to) return;
     setReportLoading(true);
     try {
-      await api.reportAttendanceSessions(listRange.from, listRange.to, [...listSelectedStaff], [...visibleListCols]);
+      await api.reportAttendanceSessions(listRange.from, listRange.to, [...listSelectedStaff], [...visibleListCols], otThreshold);
     } catch (e) {
       setAlertMsg("レポートの生成に失敗しました: " + e.message);
     } finally {
@@ -1176,24 +1231,69 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
     return max;
   }
 
+  // 実働 за день (сумма закрытых смен). null — в этот день нет ни одной закрытой смены
+  function calcDayWorkMinutes(userId, date) {
+    const sessions = getSessionsForDay(userId, date);
+    if (sessions.length === 0) return null;
+    const shift = shiftMap[`${userId}_${date}`];
+    const matched = matchSessionsToSlots(sessions, shift?.slots || []);
+    let total = null;
+    matched.forEach(({ session, slot }) => {
+      if (!session.clockOut) return;
+      const info = computeSessionOfficial(session, slot, date, breakRules);
+      const grossMin = rawActualGrossMinutes(session);
+      if (grossMin === null) return;
+      const rawBrk = rawBreakMinutes(session);
+      const brkMin = rawBrk !== null ? rawBrk : (info?.officialBreakMinutes ?? 0);
+      total = (total || 0) + Math.max(grossMin - brkMin, 0);
+    });
+    return total;
+  }
+
+  // 残業 за день = 実働 за день − 所定労働時間（設定）, не меньше 0. null — нет данных или настройка не загружена
+  function calcDayOvertimeMinutes(userId, date) {
+    if (otThreshold === null) return null;
+    const work = calcDayWorkMinutes(userId, date);
+    return work === null ? null : Math.max(work - otThreshold, 0);
+  }
+
+  function calcOvertimeTotalMinutes(userId) {
+    if (otThreshold === null) return null;
+    return displayDates.reduce((sum, date) => sum + (calcDayOvertimeMinutes(userId, date) || 0), 0);
+  }
+
   function calcActualWorkMinutes(userId) {
-    let total = 0;
+    return displayDates.reduce((sum, date) => sum + (calcDayWorkMinutes(userId, date) || 0), 0);
+  }
+
+  // 合計 по строкам: 拘束 / 休憩 / 実働 за период (только закрытые смены — как в ячейках дня)
+  function calcPeriodTotals(userId) {
+    let gross = 0, brk = 0, work = 0;
     displayDates.forEach(date => {
       const sessions = getSessionsForDay(userId, date);
       if (sessions.length === 0) return;
       const shift = shiftMap[`${userId}_${date}`];
-      const matched = matchSessionsToSlots(sessions, shift?.slots || []);
-      matched.forEach(({ session, slot }) => {
+      matchSessionsToSlots(sessions, shift?.slots || []).forEach(({ session, slot }) => {
         if (!session.clockOut) return;
-        const info = computeSessionOfficial(session, slot, date, breakRules);
         const grossMin = rawActualGrossMinutes(session);
         if (grossMin === null) return;
+        const info   = computeSessionOfficial(session, slot, date, breakRules);
         const rawBrk = rawBreakMinutes(session);
         const brkMin = rawBrk !== null ? rawBrk : (info?.officialBreakMinutes ?? 0);
-        total += Math.max(grossMin - brkMin, 0);
+        gross += grossMin;
+        brk   += brkMin;
+        work  += Math.max(grossMin - brkMin, 0);
       });
     });
-    return total;
+    return { gross, break: brk, work };
+  }
+
+  // 公休 — дни периода без смены в シフト管理 (公休 или смена не задана) — так же считает 公休日数 в シフト管理
+  // 公休 — дни периода без 出勤 (по факту 打刻, а не по シフト管理).
+  // День = рабочая дата смены (дата 出勤): ночная смена 22:00〜翌7:00 — это один рабочий день,
+  // утро следующего дня (только 退勤) рабочим не считается
+  function countOffDays(userId) {
+    return displayDates.filter(date => getSessionsForDay(userId, date).length === 0).length;
   }
 
   function sortFn(a, b) {
@@ -1299,6 +1399,7 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
   }
   const sessionRowKeys = SESSION_ROW_KEYS.filter(k => visibleRows.has(k));
   const showNoteRow    = visibleRows.has("note");
+  const showOtRow      = visibleRows.has("overtime");
   function handleReset() {
     localStorage.removeItem("attFilterPos");
     localStorage.removeItem("attFilterDept");
@@ -1427,6 +1528,7 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
           columns:    COL_ITEMS.map(c => c.value).filter(k => colVisibility[k]),
           rows:       ROW_ITEMS.map(i => i.value).filter(k => visibleRows.has(k)),
           showColors,
+          overtimeThresholdMinutes: otThreshold,   // null — строки 残業 в Excel не будет
         }
       );
     } catch (e) {
@@ -1834,16 +1936,21 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
                         </th>
                       );
                     })}
-                    <th className={cx(styles.th, styles.thTotal, styles.stickyTotal)}>
-                      <span className={styles.thNum}>勤務</span>
-                      <span className={styles.thWd}>時間</span>
+                    {colVisibility.off && (
+                      <th className={cx(styles.th, styles.thOff, styles.stickyOff)}>
+                        <span className={styles.thNum}>公休</span>
+                        <span className={styles.thWd}>日数</span>
+                      </th>
+                    )}
+                    <th className={cx(styles.th, styles.thTotal, styles.stickyTotal, colVisibility.off && styles.stickyTotalNoShadow)}>
+                      <span className={styles.thNum}>合計</span>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredStaffByStatus.length === 0 ? (
                     <tr>
-                      <td colSpan={displayDates.length + (colVisibility.number ? 4 : 3)} className={styles.empty}>
+                      <td colSpan={displayDates.length + (colVisibility.number ? 4 : 3) + (colVisibility.off ? 1 : 0)} className={styles.empty}>
                         {staff.length === 0 ? "スタッフが登録されていません" : "該当するスタッフが見つかりません"}
                       </td>
                     </tr>
@@ -1872,8 +1979,11 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
                               ))}
                             </div>
                           ))}
+                          {showOtRow && (
+                            <div className={cx(styles.otLine, hasBlocks && styles.noteLineSep, styles.lineLabel)}>残業</div>
+                          )}
                           {showNoteRow && (
-                            <div className={cx(styles.noteLine, hasBlocks && styles.noteLineSep, styles.lineLabel)}>状況</div>
+                            <div className={cx(styles.noteLine, (hasBlocks || showOtRow) && styles.noteLineSep, styles.lineLabel)}>状況</div>
                           )}
                         </td>
 
@@ -1889,7 +1999,7 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
 
                           let stateCls = null;
                           if (showColors && hasShift && !hasPunch) stateCls = styles.cellPlanned;
-                          if (showColors && !hasShift && hasPunch) stateCls = styles.cellNoPlan;
+                          // пришёл без смены — фон дня белый (серую заливку убрали, как в Excel)
 
                           return (
                             <td key={date}
@@ -1942,7 +2052,7 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
                                     content: <span className={cx(styles.dur, !session && styles.muted)}>{!session ? "--:--" : (grossMin === null ? "―" : fmtHM(grossMin))}</span>,
                                   },
                                   break: {
-                                    bg: null,
+                                    bg: showColors && session ? breakColor(brkMin) : null,
                                     content: <span className={cx(styles.dur, styles.durBreak, !session && styles.muted)}>{session ? fmtHM(brkMin) : "--:--"}</span>,
                                   },
                                   work: {
@@ -1966,6 +2076,20 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
                                 );
                               })}
 
+                              {/* 残業 — по дню: 実働 за день − 所定労働時間（設定） */}
+                              {showOtRow && (() => {
+                                const ot = calcDayOvertimeMinutes(s.id, date);
+                                return (
+                                  <div className={cx(styles.otLine, hasBlocks && styles.noteLineSep)}>
+                                    {ot === null
+                                      ? <span className={cx(styles.dur, styles.muted)}>--:--</span>
+                                      : ot > 0
+                                        ? <span className={styles.ot}>{fmtHM(ot)}</span>
+                                        : <span className={cx(styles.dur, styles.otZero)}>―</span>}
+                                  </div>
+                                );
+                              })()}
+
                               {/* 状況 — 勤務状況リストから選択（1日1つ） */}
                               {showNoteRow && (() => {
                                 const note  = notesMap[`${s.id}_${date}`];
@@ -1976,7 +2100,7 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
                                 return (
                                   <div
                                     onClick={e => e.stopPropagation()}
-                                    className={cx(styles.noteLine, hasBlocks && styles.noteLineSep)}
+                                    className={cx(styles.noteLine, (hasBlocks || showOtRow) && styles.noteLineSep)}
                                   >
                                     <select
                                       value={value}
@@ -1996,12 +2120,44 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
                           );
                         })}
 
-                        <td className={cx(styles.td, styles.tdTotal, styles.stickyTotal)}>
+                        {/* 公休 — дни без смены в シフト管理 */}
+                        {colVisibility.off && (
+                          <td className={cx(styles.td, styles.tdOff, styles.stickyOff)}>
+                            <span className={styles.offNum}>{countOffDays(s.id)}</span>
+                            <span className={styles.offUnit}>日</span>
+                          </td>
+                        )}
+
+                        {/* 合計 — сумма каждой строки напротив неё (出勤/退勤/状況 — пусто) */}
+                        <td className={cx(styles.td, styles.tdTotal, styles.stickyTotal, colVisibility.off && styles.stickyTotalNoShadow)}>
                           {(() => {
-                            const m = calcActualWorkMinutes(s.id) || 0;
+                            const t  = calcPeriodTotals(s.id);
+                            const ot = showOtRow ? calcOvertimeTotalMinutes(s.id) : null;
+                            const totalCell = {
+                              gross: <span className={styles.dur}>{fmtHM(t.gross)}</span>,
+                              break: <span className={cx(styles.dur, styles.durBreak)}>{fmtHM(t.break)}</span>,
+                              work:  <span className={styles.work}>{fmtHM(t.work)}</span>,
+                            };
                             return (<>
-                              <span className={styles.totalH}>{Math.floor(m / 60)}時間</span>
-                              <span className={styles.totalM}>{m % 60}分</span>
+                              {hasBlocks && Array.from({ length: sessionRows }, (_, si) => (
+                                <div key={si} className={cx(styles.block, si < sessionRows - 1 && styles.blockSep)}>
+                                  {sessionRowKeys.map(key => (
+                                    <div key={key} className={styles.line}>{si === 0 ? (totalCell[key] || null) : null}</div>
+                                  ))}
+                                </div>
+                              ))}
+                              {showOtRow && (
+                                <div className={cx(styles.otLine, hasBlocks && styles.noteLineSep)}>
+                                  {ot === null
+                                    ? <span className={cx(styles.dur, styles.muted)}>--:--</span>
+                                    : ot > 0
+                                      ? <span className={styles.ot}>{fmtHM(ot)}</span>
+                                      : <span className={cx(styles.dur, styles.otZero)}>―</span>}
+                                </div>
+                              )}
+                              {showNoteRow && (
+                                <div className={cx(styles.noteLine, (hasBlocks || showOtRow) && styles.noteLineSep)} />
+                              )}
                             </>);
                           })()}
                         </td>
@@ -2018,11 +2174,10 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
           <div className={styles.legend}>
             {[
               ...(showColors ? [
-                { dot: "#4caf87", halo: "#dcfce7", label: "時間通り" },
+                { dot: "#5aa9e6", halo: "#ddeffc", label: "時間通り・シフト予定あり" },
                 { dot: "#ef6b6b", halo: "#fee2e2", label: "遅刻（出勤）" },
                 { dot: "#f2c94c", halo: "#fef9c3", label: "早退（退勤）" },
-                { dot: "#5aa9e6", halo: "#e0f2fe", label: "シフト予定あり" },
-                { dot: "#94a3b8", halo: "#f1f5f9", label: "シフトなし・出勤あり" },
+                { dot: "#ffffff", halo: "#e2e8f0", label: "シフトなし・出勤あり" },
               ] : []),
               { dot: "#1a8a5f", halo: "#eefaf4", label: "今日" },
               { dot: "#7c3aed", halo: "#ede9fe", label: "翌日退勤" },
@@ -2031,6 +2186,16 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
                 <span className={styles.legendDot} style={{ background: dot, boxShadow: `0 0 0 4px ${halo}` }} />{label}
               </span>
             ))}
+            {showColors && (
+              <span className={styles.legendBreak}>
+                <span className={styles.legendBreakTitle}>休憩</span>
+                {[...BREAK_COLORS, { bg: BREAK_COLOR_OTHER, label: "その他" }].map(b => (
+                  <span key={b.label} className={styles.legendItem}>
+                    <span className={styles.legendSwatch} style={{ background: b.bg }} />{b.label}
+                  </span>
+                ))}
+              </span>
+            )}
             <div className={styles.legendRight}>
               <label className={styles.check}>
                 <input type="checkbox" checked={showInactive} onChange={e => setShowInactive(e.target.checked)} />
@@ -2203,6 +2368,7 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
                       const inOvertimeMin  = calcInOvertimeMinutes(s, s.slot, s.workDate);
                       const outOvertimeMin = calcOutOvertimeMinutes(s, s.slot, s.workDate);
                       const overtimeMin    = calcTotalOvertimeMinutes(inOvertimeMin, outOvertimeMin);
+                      const fixedOtMin     = calcFixedOvertimeMinutes(s);
                       const renderCell = (key) => {
                         switch (key) {
                           case "scheduledInDate":
@@ -2247,6 +2413,8 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
                             return fmtWorkMinutes(rawActualWorkedMinutes(s));
                           case "overtimeTime":
                             return fmtOvertimeMinutes(overtimeMin);
+                          case "fixedOvertime":
+                            return fixedOtMin === null ? "―" : fixedOtMin > 0 ? fmtWorkMinutes(fixedOtMin) : "-";
                           case "shiftPlan":
                             return s.slot ? `${formatShiftTime(s.slot.startTime)}〜${formatShiftTime(s.slot.endTime)}` : "―";
                           default:
@@ -2263,12 +2431,13 @@ export default function AttendancePage({ view, onNavigate, onLogout }) {
                               fontFamily: ["actualIn","actualOut","breakStart","breakEnd","scheduledIn","scheduledOut","actualInRounded","actualOutRounded"].includes(c.key) ? "monospace" : undefined,
                               color:
                                 c.key === "overtimeTime"     ? overtimeColorFor(overtimeMin)
+                                : c.key === "fixedOvertime"   ? (fixedOtMin > 0 ? "#dc2626" : "#94a3b8")
                                 : c.key === "inOvertimeTime"  ? overtimeColorFor(inOvertimeMin)
                                 : c.key === "outOvertimeTime" ? overtimeColorFor(outOvertimeMin)
                                 : ["actualInDate", "actualIn", "actualInRounded", "actualOutDate", "actualOut", "actualOutRounded", "actualBreakTime", "workTime", "actualWorkTime"].includes(c.key)
                                   ? "rgb(0, 155, 240)"
                                   : "rgb(137, 137, 137)",
-                              fontWeight: c.key === "workTime" || c.key === "overtimeTime" ? 700 : undefined,
+                              fontWeight: ["workTime", "overtimeTime", "fixedOvertime"].includes(c.key) ? 700 : undefined,
                             }}>
                               {renderCell(c.key)}
                             </td>

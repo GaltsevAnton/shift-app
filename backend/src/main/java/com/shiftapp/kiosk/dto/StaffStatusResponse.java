@@ -40,9 +40,14 @@ public class StaffStatusResponse {
     public static class TimeRecordEntry {
         public String type;
         public Instant time;
+        public String photoPath;   // фото, снятое при этой отметке (кружок в списке отметок на киоске)
         public TimeRecordEntry(String type, Instant time) {
+            this(type, time, null);
+        }
+        public TimeRecordEntry(String type, Instant time, String photoPath) {
             this.type = type;
             this.time = time;
+            this.photoPath = photoPath;
         }
     }
 }

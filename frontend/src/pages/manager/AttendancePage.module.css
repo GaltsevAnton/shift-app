@@ -364,7 +364,8 @@
   .thName { width: var(--w-name); min-width: var(--w-name); text-align: left; padding-left: 12px; }
   .thLabels { width: var(--w-labels); min-width: var(--w-labels); }
   .thDay  { min-width: 72px; position: sticky; }
-  .thTotal { min-width: 60px; }
+  .thTotal, .tdTotal { width: var(--w-total); min-width: var(--w-total); max-width: var(--w-total); }
+  .thOff,   .tdOff   { width: var(--w-off);   min-width: var(--w-off);   max-width: var(--w-off); }
   .thNameMain { display: block; font-size: 12px; font-weight: 700; color: #4b6075; line-height: 1.3; }
   .thNameSub  { display: block; font-size: 10.5px; font-weight: 600; color: var(--muted); line-height: 1.3; }
   .thSubPos   { color: #4f7395; }
@@ -385,12 +386,26 @@
   .tdClickable:hover { filter: brightness(0.98); }
   
   /* закреплённые колонки */
-  .stickyNo, .stickyName, .stickyLabels, .stickyTotal { position: sticky; z-index: 2; }
+  .stickyNo, .stickyName, .stickyLabels, .stickyTotal, .stickyOff { position: sticky; z-index: 2; }
   .stickyNo     { left: 0; }
   .stickyName   { left: var(--w-no); }
   .stickyLabels { left: calc(var(--w-no) + var(--w-name)); box-shadow: 4px 0 6px -4px rgba(18, 57, 94, 0.15); }
   .stickyTotal  { right: 0; box-shadow: -4px 0 6px -4px rgba(18, 57, 94, 0.15); }
-  .th.stickyNo, .th.stickyName, .th.stickyLabels, .th.stickyTotal { z-index: 5; }
+  .stickyOff    { right: var(--w-total); box-shadow: -4px 0 6px -4px rgba(18, 57, 94, 0.15); }
+  .stickyTotalNoShadow { box-shadow: none; border-left: 1px solid var(--line-2); }
+  .th.stickyNo, .th.stickyName, .th.stickyLabels, .th.stickyTotal, .th.stickyOff { z-index: 5; }
+  .table { --w-total: 92px; --w-off: 52px; }
+  
+  /* 公休 */
+  .tdOff {
+    vertical-align: middle;
+    text-align: center;
+    background: #f7faff;
+    color: var(--navy);
+    white-space: nowrap;
+  }
+  .offNum  { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .offUnit { margin-left: 1px; font-size: 11px; font-weight: 700; color: var(--muted); }
   
   .tdNo {
     width: var(--w-no);
@@ -411,12 +426,12 @@
   
   .tdLabels { width: var(--w-labels); background: #fbfcfe; }
   .tdTotal {
-    vertical-align: middle;
+    vertical-align: top;
     text-align: center;
     background: #f7faff;
     color: var(--navy);
     white-space: nowrap;
-    padding: 0 6px;
+    padding: 0;
   }
   .totalH { display: block; font-size: 13px; font-weight: 800; line-height: 1.25; }
   .totalM { display: block; font-size: 11px; font-weight: 700; line-height: 1.25; opacity: 0.8; }
@@ -430,7 +445,7 @@
     box-shadow: inset 2px 0 0 var(--green), inset -2px 0 0 var(--green);
   }
   .th.colToday { box-shadow: inset 2px 0 0 var(--green), inset -2px 0 0 var(--green), inset 0 3px 0 var(--green); }
-  .cellPlanned { background-color: #e0f2fe; }
+  .cellPlanned { background-color: #ddeffc; }
   .cellNoPlan  { background-color: #f1f5f9; }
   
   .thToday { padding-top: 10px; }
@@ -446,7 +461,7 @@
   }
   
   /* строки внутри ячейки — фиксированная высота, всё на одном уровне */
-  .block { position: relative; padding: 3px 0; }
+  .block { position: relative; padding: 0; }
   .blockSep { border-bottom: 2px solid var(--line); }
   .line {
     height: 22px;
@@ -465,13 +480,13 @@
     width: 100%;
     height: 20px;
     display: flex; align-items: center; justify-content: center; gap: 3px;
-    border-radius: 6px;
+    border-radius: 3px;
   }
   .pillColored { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.04); }
   
   .time { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
   .dur  { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: #4f6478; }
-  .durBreak { color: #94a3b8; }
+  .durBreak { color: #4f6478; }
   .work { font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; color: #0369a1; }
   .muted { color: #cbd5e1 !important; font-weight: 500; }
   .nextDayText { color: #7c3aed; }
@@ -498,6 +513,25 @@
     padding: 0 3px;
   }
   .noteLineSep { border-top: 1px dashed var(--line); }
+  
+  /* 残業 — строка на день (実働 − 所定労働時間) */
+  .otLine {
+    height: 22px;
+    box-sizing: border-box;
+    display: flex; align-items: center; justify-content: center;
+    padding: 0 3px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .otLine.lineLabel { justify-content: flex-start; padding: 0 8px; }
+  .ot     { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: #dc2626; }
+  .otZero { color: #cbd5e1; }
+  .totalOt {
+    display: block;
+    margin-top: 3px;
+    font-size: 10.5px; font-weight: 800; line-height: 1.25;
+    color: #dc2626;
+  }
   .noteLine.lineLabel { padding: 0 8px; }
   .noteSelect {
     width: 100%;
@@ -533,6 +567,11 @@
   .legendItem { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
   .legendDot { width: 10px; height: 10px; margin-left: 4px; border-radius: 50%; flex-shrink: 0; }
   .legendRight { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+  /* легенда цветов 休憩 */
+  .legendBreak { display: inline-flex; align-items: center; gap: 14px; padding-left: 16px; border-left: 1px solid var(--line); }
+  .legendBreak .legendItem { gap: 6px; }
+  .legendBreakTitle { font-weight: 800; color: #4b6075; }
+  .legendSwatch { width: 18px; height: 11px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06); flex-shrink: 0; }
   
   /* ─── リスト (пока прежняя таблица, новая только шапка) ──── */
   .listBody {

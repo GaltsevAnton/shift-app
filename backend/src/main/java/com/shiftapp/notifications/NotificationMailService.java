@@ -34,7 +34,7 @@ public class NotificationMailService {
     // ── Публичные точки входа для каждого типа уведомления ─────────────────
     @Async
     public void notifyLateArrival(Long restaurantId, String userName, LocalDate date, LocalTime scheduled, LocalTime actual) {
-        String subject = "【HannoSHIFT】遅刻通知 - " + userName;
+        String subject = "【Hanno シフト】遅刻通知 - " + userName;
         String body = String.format(
                 "%s さんが出勤予定時刻に遅刻しました。%n%n" +
                 "日付: %s%n" +
@@ -46,7 +46,7 @@ public class NotificationMailService {
 
     @Async
     public void notifyEarlyDeparture(Long restaurantId, String userName, LocalDate date, LocalTime scheduled, LocalTime actual) {
-        String subject = "【HannoSHIFT】早退通知 - " + userName;
+        String subject = "【Hanno シフト】早退通知 - " + userName;
         String body = String.format(
                 "%s さんが退勤予定時刻より早く退勤しました。%n%n" +
                 "日付: %s%n" +
@@ -58,7 +58,7 @@ public class NotificationMailService {
 
     @Async
     public void notifyUnscheduledArrival(Long restaurantId, String userName, LocalDate date, LocalTime actual) {
-        String subject = "【HannoSHIFT】シフトなし出勤通知 - " + userName;
+        String subject = "【Hanno シフト】シフトなし出勤通知 - " + userName;
         String body = String.format(
                 "%s さんがシフトの予定がない日に出勤の打刻をしました。%n%n" +
                 "日付: %s%n" +
@@ -70,7 +70,7 @@ public class NotificationMailService {
 
     @Async
     public void notifyAccountLocked(Long restaurantId, String userName) {
-        String subject = "【HannoSHIFT】アカウントロック通知 - " + userName;
+        String subject = "【Hanno シフト】アカウントロック通知 - " + userName;
         String body = String.format(
                 "%s さんのアカウントがログイン試行回数の上限に達し、永久ロックされました。%n%n" +
                 "従業員管理画面からロックを解除できます。%n",
@@ -80,7 +80,7 @@ public class NotificationMailService {
 
     @Async
     public void notifyEmployeeCreated(Long restaurantId, String userName, String createdBy) {
-        String subject = "【HannoSHIFT】新規従業員登録通知 - " + userName;
+        String subject = "【Hanno シフト】新規従業員登録通知 - " + userName;
         String body = String.format(
                 "新しい従業員が登録されました。%n%n" +
                 "氏名: %s%n" +
@@ -91,7 +91,7 @@ public class NotificationMailService {
 
     @Async
     public void notifyEmployeeDeleted(Long restaurantId, String userName, String deletedBy) {
-        String subject = "【HannoSHIFT】従業員削除通知 - " + userName;
+        String subject = "【Hanno シフト】従業員削除通知 - " + userName;
         String body = String.format(
                 "従業員が削除されました。シフトデータと打刻記録もすべて削除されています。%n%n" +
                 "氏名: %s%n" +
@@ -103,7 +103,7 @@ public class NotificationMailService {
     
     @Async
     public void notifyPasswordChanged(Long restaurantId, String userName, String changedBy, Long excludeUserId) {
-        String subject = "【HannoSHIFT】パスワード変更通知 - " + userName;
+        String subject = "【Hanno シフト】パスワード変更通知 - " + userName;
         String body = String.format(
                 "%s さんのパスワードが変更されました。%n%n" +
                 "変更者: %s%n" +
@@ -119,7 +119,7 @@ public class NotificationMailService {
 
     @Async
     public void notifyForgotClockout(Long restaurantId, String userName, LocalDate date, LocalTime scheduledEnd) {
-        String subject = "【HannoSHIFT】退勤忘れ通知 - " + userName;
+        String subject = "【Hanno シフト】退勤忘れ通知 - " + userName;
         String body = String.format(
                 "%s さんが退勤の打刻をせずにシフトが終了しています。%n%n" +
                 "日付: %s%n" +

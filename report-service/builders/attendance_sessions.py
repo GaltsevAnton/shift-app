@@ -5,6 +5,7 @@
 """
 
 import io
+import math
 from datetime import date, datetime, timedelta
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
@@ -43,6 +44,7 @@ COLUMN_DEFS = {
     "workTime":         {"header": "実働時間",           "width": 12, "color": C_ACTUAL,  "bold": True},
     "actualWorkTime":   {"header": "拘束時間",           "width": 16, "color": C_ACTUAL,  "bold": False},
     "overtimeTime":     {"header": "残業時間（合計）",   "width": 14, "color": None,      "bold": True},
+    "fixedOvertime":    {"header": "残業（所定超過）",   "width": 14, "color": None,      "bold": True},
     "shiftPlan":        {"header": "シフト（予定）",     "width": 14, "color": C_PLANNED, "bold": False},
 }
 COLUMN_ORDER = [
@@ -51,7 +53,7 @@ COLUMN_ORDER = [
     "actualWorkTime",
     "breakStart", "breakEnd", "scheduledBreak", "actualBreakTime",
     "workTime",
-    "overtimeTime", "shiftPlan",
+    "overtimeTime", "fixedOvertime", "shiftPlan",
 ]
 
 
@@ -126,11 +128,15 @@ def _overtime_color(mins):
     return "64748B"
 
 def _raw_break_minutes(s):
+    """休憩時間（実績）: пробитый перерыв, округлённый ВВЕРХ до 30 минут (минимум 30).
+    1〜30分 → 30, 31〜60分 → 60 … Секунды отбрасываются. Нет пробивки — None."""
     bs, be = _parse_dt(s.breakStart), _parse_dt(s.breakEnd)
     if not bs or not be:
         return None
-    mins = int((be - bs).total_seconds() / 60)
-    return mins if mins > 0 else 0
+    bs = bs.replace(second=0, microsecond=0)
+    be = be.replace(second=0, microsecond=0)
+    mins = int((be - bs).total_seconds() // 60)
+    return max(math.ceil(mins / 30), 1) * 30
 
 def _raw_actual_gross_minutes(s):
     """拘束時間 = 出勤時刻（丸め後）から退勤時刻（丸め後）までの時間（休憩を含む、差し引かない）"""
@@ -151,7 +157,16 @@ def _raw_actual_worked_minutes(s):
     mins = gross - brk
     return mins if mins > 0 else 0
 
-def _value_for(key, s):
+def _fixed_overtime_minutes(s, threshold):
+    """残業（所定超過）= 実働時間 − 所定労働時間（設定）, если больше нуля. Без настройки — None."""
+    if threshold is None:
+        return None
+    worked = _raw_actual_worked_minutes(s)
+    if worked is None:
+        return None
+    return max(worked - threshold, 0)
+
+def _value_for(key, s, threshold=None):
     if key == "scheduledInDate":
         return _fmt_date_wd(s.workDate) if s.scheduledClockIn else "―"
     if key == "scheduledIn":
@@ -198,6 +213,11 @@ def _value_for(key, s):
         return _fmt_hm(_raw_actual_worked_minutes(s))
     if key == "overtimeTime":
         return _fmt_overtime(s.overtimeMinutes)
+    if key == "fixedOvertime":
+        ot = _fixed_overtime_minutes(s, threshold)
+        if ot is None:
+            return "―"
+        return _fmt_hm(ot) if ot > 0 else "-"
     if key == "shiftPlan":
         if s.scheduledClockIn and s.scheduledClockOut:
             return f"{_fmt_plan_time(s.scheduledClockIn)}〜{_fmt_plan_time(s.scheduledClockOut)}"
@@ -226,7 +246,7 @@ def build(req: AttendanceSessionsRequest) -> bytes:
     sessions.sort(key=lambda s: s.workDate, reverse=True)
 
     for i, s in enumerate(sessions):
-        row = [s.userName] + [_value_for(k, s) for k in selected_keys]
+        row = [s.userName] + [_value_for(k, s, req.overtimeThresholdMinutes) for k in selected_keys]
 
         r = i + 2
         for col, val in enumerate(row, start=1):
@@ -245,6 +265,9 @@ def build(req: AttendanceSessionsRequest) -> bytes:
                     color = _overtime_color(s.inOvertimeMinutes)
                 elif key == "outOvertimeTime":
                     color = _overtime_color(s.outOvertimeMinutes)
+                elif key == "fixedOvertime":
+                    ot = _fixed_overtime_minutes(s, req.overtimeThresholdMinutes)
+                    color = "DC2626" if ot else "94A3A8"
                 elif color is None:
                     color = C_NEUTRAL
 

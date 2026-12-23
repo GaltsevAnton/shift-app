@@ -538,7 +538,7 @@ export default function StaffMonth({ onLogout, embedded = false }) {
           </div>
 
           <div className={styles.appTitle}>
-            <div className={styles.appName}>HannoSHIFT</div>
+            <div className={styles.appName}>Hanno シフト</div>
             <div className={styles.appUser}>{name}</div>
           </div>
 

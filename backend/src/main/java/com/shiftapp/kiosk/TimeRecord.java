@@ -48,6 +48,13 @@ public class TimeRecord {
     @Column(name = "edited_at")
     private Instant editedAt;
 
+    // 休憩 по 休憩ルール на момент 退勤 (только у CLOCK_OUT) — для дня без смены; правила потом его не меняют
+    @Column(name = "auto_break_minutes")
+    private Integer autoBreakMinutes;
+
+    public Integer getAutoBreakMinutes() { return autoBreakMinutes; }
+    public void setAutoBreakMinutes(Integer autoBreakMinutes) { this.autoBreakMinutes = autoBreakMinutes; }
+
     public Long getId() { return id; }
 
     public Restaurant getRestaurant() { return restaurant; }

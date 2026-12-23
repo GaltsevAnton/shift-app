@@ -29,7 +29,7 @@ services:
 
   report-service:
     build: ./report-service
-    image: hannoshift-backend:latest
+    image: hannoshift-report:latest
     container_name: hannoshift-report
     restart: always
     ports:

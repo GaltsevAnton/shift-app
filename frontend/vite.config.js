@@ -26,8 +26,8 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/photos\//, /^\/api\//],
       },
       manifest: {
-        name: "HannoSHIFT",
-        short_name: "Hanno\nSHIFT",
+        name: "Hanno シフト",
+        short_name: "Hanno\nシフト",
         description: "Shift Management System",
 
         theme_color: "#2F5496",

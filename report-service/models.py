@@ -68,8 +68,9 @@ class AttendanceReportRangeRequest(BaseModel):
     staff: list[AttendanceStaffModel] = []
     # Настройки отображения экрана 勤怠管理 (None = показать всё)
     columns: Optional[list[str]] = None   # number / position / department
-    rows: Optional[list[str]] = None      # in / out / gross / break / work / note
+    rows: Optional[list[str]] = None      # in / out / gross / break / work / overtime / note
     showColors: bool = True               # цветовые подсказки 出勤/退勤
+    overtimeThresholdMinutes: Optional[int] = None   # 所定労働時間（1日）; None — строку 残業 не выводим
 
 class SessionModel(BaseModel):
     userId: int
@@ -108,6 +109,7 @@ class AttendanceSessionsRequest(BaseModel):
     toDate: str
     sessions: list[SessionModel] = []
     visibleColumns: list[str] = []   # 空 = 全列表示。画面の表示列トグルと同じキー
+    overtimeThresholdMinutes: Optional[int] = None   # 所定労働時間（1日）— для колонки 残業（所定超過）
 class BreakRuleModel(BaseModel):
     thresholdMinutes: int
     breakMinutes: int

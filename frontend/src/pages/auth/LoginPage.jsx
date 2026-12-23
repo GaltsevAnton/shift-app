@@ -14,7 +14,7 @@ export default function LoginPage({ onLoggedIn }) {
           <img src="/logo.png" alt="" className={styles.brandLogo} />
           <div className={styles.brandTexts}>
             <span className={styles.brandHotel}>ホテル・ヘリテイジ</span>
-            <span className={styles.brandApp}>HannoSHIFT</span>
+            <span className={styles.brandApp}>Hanno シフト</span>
           </div>
         </div>
 

@@ -41,4 +41,8 @@ public class AttendanceRecordResponse {
 
     public boolean isEdited() { return edited; }
     public void setEdited(boolean edited) { this.edited = edited; }
+
+    private Integer autoBreakMinutes;   // 休憩 по правилам на момент 退勤 (только у CLOCK_OUT)
+    public Integer getAutoBreakMinutes() { return autoBreakMinutes; }
+    public void setAutoBreakMinutes(Integer autoBreakMinutes) { this.autoBreakMinutes = autoBreakMinutes; }
 }

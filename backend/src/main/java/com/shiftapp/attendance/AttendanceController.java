@@ -6,6 +6,7 @@ import com.shiftapp.common.CurrentUser;
 import com.shiftapp.kiosk.TimeRecord;
 import com.shiftapp.kiosk.TimeRecordRepository;
 import com.shiftapp.kiosk.TimeRecordType;
+import com.shiftapp.settings.breakrule.BreakCalcService;
 import com.shiftapp.users.UserRepository;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -25,11 +26,14 @@ public class AttendanceController {
 
     private final TimeRecordRepository timeRecordRepository;
     private final UserRepository       userRepository;
+    private final BreakCalcService     breakCalcService;
 
     public AttendanceController(TimeRecordRepository timeRecordRepository,
-                                UserRepository userRepository) {
+                                UserRepository userRepository,
+                                BreakCalcService breakCalcService) {
         this.timeRecordRepository = timeRecordRepository;
         this.userRepository       = userRepository;
+        this.breakCalcService     = breakCalcService;
     }
 
     // Все записи ресторана за диапазон дат
@@ -62,6 +66,8 @@ public class AttendanceController {
         if (!record.getRestaurant().getId().equals(me.getRestaurantId()))
             throw new IllegalArgumentException("Access denied");
 
+        LocalDate oldWorkDate = record.getWorkDate();   // если 出勤 переедет на другой день — пересчитаем оба
+
         if (req.getRecordType() != null) {
             try {
                 record.setRecordType(TimeRecordType.valueOf(req.getRecordType()));
@@ -91,7 +97,15 @@ public class AttendanceController {
         record.setEditedBy(editor);
         record.setEditedAt(Instant.now());
 
-        return toResponse(timeRecordRepository.save(record));
+        TimeRecord saved = timeRecordRepository.save(record);
+
+        // 休憩 для дня без смены — пересчитать по ТЕКУЩИМ правилам (на момент правки)
+        Long userId = saved.getUser().getId();
+        breakCalcService.recalcDay(me.getRestaurantId(), userId, oldWorkDate);
+        if (!oldWorkDate.equals(saved.getWorkDate())) {
+            breakCalcService.recalcDay(me.getRestaurantId(), userId, saved.getWorkDate());
+        }
+        return toResponse(saved);
     }
 
     @Transactional
@@ -105,7 +119,14 @@ public class AttendanceController {
         if (!record.getRestaurant().getId().equals(me.getRestaurantId()))
             throw new IllegalArgumentException("Access denied");
 
+        Long userId = record.getUser().getId();
+        LocalDate workDate = record.getWorkDate();
+
         timeRecordRepository.delete(record);
+        timeRecordRepository.flush();
+
+        // 休憩 для дня без смены — пересчитать по ТЕКУЩИМ правилам (на момент правки)
+        breakCalcService.recalcDay(me.getRestaurantId(), userId, workDate);
     }
 
     // Собираем все записи одной смены: от данного CLOCK_IN до ближайшего
@@ -143,6 +164,7 @@ public class AttendanceController {
         res.setPhotoPath(r.getPhotoPath());
         res.setNote(r.getNote());
         res.setEdited(r.getEditedBy() != null);
+        res.setAutoBreakMinutes(r.getAutoBreakMinutes());   // 休憩 по правилам на момент 退勤 (только у CLOCK_OUT)
         return res;
     }
 }

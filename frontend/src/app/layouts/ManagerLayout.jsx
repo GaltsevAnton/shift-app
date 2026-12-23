@@ -79,7 +79,7 @@ export default function ManagerLayout({ name, view, onNavigate, onLogout, childr
       {/* ── Sidebar: узкая полоса с иконками, подпись — подсказкой при наведении ── */}
       <aside className={styles.sidebar}>
         <div className={styles.sidebarLogo}>
-          <img src="/logo.png" alt="HannoSHIFT" className={styles.sidebarLogoImg} />
+          <img src="/logo.png" alt="Hanno シフト" className={styles.sidebarLogoImg} />
         </div>
 
         <nav className={styles.sidebarNav}>

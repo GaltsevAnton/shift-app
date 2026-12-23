@@ -354,7 +354,10 @@ function CellPopover({ day, currentDate, prevDaySlots, onGoToPrevDay,
   function updateSlot(i, field, value) {
     setSlots(prev => {
       const next = [...prev];
-      next[i] = { ...next[i], [field]: value };
+      const changed = { ...next[i], [field]: value };
+      // поменяли 開始/終了 — перерыв предлагается заново по текущим правилам («自動»)
+      if ((field === "startTime" || field === "endTime") && value !== next[i][field]) changed.breakOverride = null;
+      next[i] = changed;
       return next;
     });
   }
@@ -540,6 +543,10 @@ function CellPopover({ day, currentDate, prevDaySlots, onGoToPrevDay,
                               onChange={e => updateSlot(i, "breakOverride", e.target.value === "" ? null : Number(e.target.value))}>
                               <option value="">{autoBreakLabel(slot)}</option>
                               <option value="0">なし（0分）</option>
+                              {/* сохранённый перерыв, которого нет среди текущих правил (правила поменяли) — не теряем */}
+                              {slot.breakOverride > 0 && !breakOptions.some(o => o.value === String(slot.breakOverride)) && (
+                                <option value={String(slot.breakOverride)}>{fmtJpDuration(slot.breakOverride)}（保存済み）</option>
+                              )}
                               {breakOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                             </select>
                           </div>

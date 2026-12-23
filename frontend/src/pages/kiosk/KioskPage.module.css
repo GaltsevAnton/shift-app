@@ -153,8 +153,31 @@
   font-size: 14px;
   gap: 8px;
 }
-.recRow   { display: flex; justify-content: space-between; font-size: 14px; }
-.recTime  { color: #fff; font-family: monospace; font-weight: 600; }
+/* Строка отметки: фото (кружок) · тип · время */
+.recRow   { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.recTime  { margin-left: auto; color: #fff; font-family: monospace; font-weight: 600; }
+.recPhoto {
+  width: 40px;               /* телефон; планшет — 50px (ниже) */
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(255,255,255,0.12);
+  border: 2px solid rgba(255,255,255,0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255,255,255,0.55);  /* иконка-заглушка, если фото нет */
+  box-sizing: border-box;
+}
+.recType {
+  padding: 3px 10px;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.4;
+}
 .finishedNote {
   color: rgba(255,255,255,0.45);
   font-size: 12px;
@@ -313,11 +336,10 @@
   padding: 8px 12px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 120px;
+  gap: 6px;
+  max-height: 150px;          /* телефон: ~3 отметки, дальше прокрутка */
   overflow-y: auto;
 }
-.pRecLabel { color: rgba(255,255,255,0.65); }
 .pFinished { flex-shrink: 0; }
 .pActions {
   display: grid;
@@ -423,7 +445,12 @@
 .tCard .pCamName  { font-size: 28px; padding: 36px 18px 14px; }
 .tCard .pCloseBtn { top: 10px; right: 10px; width: 40px; height: 40px; }
 .tCard .pClockBadge { top: 10px; left: 10px; font-size: 16px; padding: 4px 12px 4px 10px; }
-.tCard .pRecords  { max-height: 140px; }
+/* Планшет: фото 50×50; список занимает свободное место над кнопками, лишнее — прокрутка */
+.tCard .pRecords  { max-height: none; flex: 0 1 auto; min-height: 0; padding: 10px 14px; gap: 8px; }
+.tCard .recPhoto  { width: 50px; height: 50px; }
+.tCard .recRow    { font-size: 16px; }
+.tCard .recType   { font-size: 15px; padding: 4px 12px; }
+.tCard .recTime   { font-size: 18px; }
 .tCard .pActions  { gap: 12px; }
 .tCard .pActBtn   { height: 112px; font-size: 20px; gap: 8px; }
 .tCard .pBtnOutline { height: 54px; font-size: 16px; }

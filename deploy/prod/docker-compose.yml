@@ -1,0 +1,51 @@
+name: hannoshift
+
+services:
+  backend:
+    image: hannoshift-backend:${APP_TAG:?APP_TAG не задан}
+    container_name: hannoshift-backend
+    restart: unless-stopped
+    user: "1000:1000"
+    depends_on:
+      - report-service
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      TZ: Asia/Tokyo
+      JAVA_TOOL_OPTIONS: "-Xms256m -Xmx768m -Duser.timezone=Asia/Tokyo"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/shiftapp
+      SPRING_DATASOURCE_USERNAME: shiftuser
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      SPRING_FLYWAY_ENABLED: "true"
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+      STATIC_LOCATIONS: file:/var/www/shift-app/,classpath:/static/
+      KIOSK_PHOTO_DIR: /var/www/shift-app/photos/
+      REPORT_SERVICE_URL: http://report-service:8001
+      APP_JWT_SECRET: ${APP_JWT_SECRET}
+      MAIL_APP_PASSWORD: ${MAIL_APP_PASSWORD}
+      LOGGING_LEVEL_ORG_HIBERNATE_SQL: info
+    volumes:
+      - /var/www/shift-app:/var/www/shift-app
+      - /etc/localtime:/etc/localtime:ro
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+
+  report-service:
+    image: hannoshift-report:${APP_TAG:?APP_TAG не задан}
+    container_name: hannoshift-report
+    restart: unless-stopped
+    user: "1000:1000"
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "2"]
+    environment:
+      TZ: Asia/Tokyo
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+    ports:
+      - "127.0.0.1:${REPORT_PORT:-8001}:8001"
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

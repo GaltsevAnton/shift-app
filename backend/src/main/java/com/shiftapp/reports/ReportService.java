@@ -133,17 +133,19 @@ public class ReportService {
 
     @Transactional(readOnly = true)
     public byte[] generateAttendanceTimesheetFiltered(Long restaurantId, LocalDate from, LocalDate to, List<Long> userIds) {
-        return generateAttendanceTimesheetFiltered(restaurantId, from, to, userIds, null, null, true);
+        return generateAttendanceTimesheetFiltered(restaurantId, from, to, userIds, null, null, true, null);
     }
 
     // Excel 勤怠集計表 «как на экране»: колонки, строки и цветовые подсказки берутся из настроек экрана
     @Transactional(readOnly = true)
     public byte[] generateAttendanceTimesheetFiltered(Long restaurantId, LocalDate from, LocalDate to, List<Long> userIds,
-                                                      List<String> columns, List<String> rows, boolean showColors) {
+                List<String> columns, List<String> rows, boolean showColors,
+                Integer overtimeThresholdMinutes) {
         Map<String, Object> payload = buildAttendancePayloadRange(restaurantId, from, to, userIds);
         payload.put("columns",    columns);    // null = все колонки
         payload.put("rows",       rows);       // null = все строки
         payload.put("showColors", showColors);
+        payload.put("overtimeThresholdMinutes", overtimeThresholdMinutes); // 所定労働時間 → строка 残業
         return callPython("/generate/attendance/timesheet/filtered", payload);
     }
 
@@ -154,8 +156,10 @@ public class ReportService {
     }
 
     @Transactional(readOnly = true)
-    public byte[] generateAttendanceSessions(Long restaurantId, LocalDate from, LocalDate to, List<Long> userIds, List<String> visibleColumns) {
+    public byte[] generateAttendanceSessions(Long restaurantId, LocalDate from, LocalDate to, List<Long> userIds,
+        List<String> visibleColumns, Integer overtimeThresholdMinutes) {
         Map<String, Object> payload = buildAttendanceSessionsPayload(restaurantId, from, to, userIds, visibleColumns);
+        payload.put("overtimeThresholdMinutes", overtimeThresholdMinutes); // колонка 残業（所定超過）
         return callPython("/generate/attendance/sessions", payload);
     }
     // ── Сборка данных ────────────────────────────────────────────────────
@@ -531,6 +535,7 @@ public class ReportService {
                     case CLOCK_OUT   -> {
                         if (current != null) {
                             current.put("clockOut", toJstIso(r.getRecordedAt()));
+                            current.put("autoBreakMinutes", r.getAutoBreakMinutes());
                             sessions.add(current);
                             current = null;
                         }
@@ -675,6 +680,9 @@ public class ReportService {
             if (breakStart != null && breakEnd != null) {
                 long rawMin = Duration.between(breakStart, breakEnd).toMinutes();
                 officialBreakMinutes = (int) Math.max(rawMin, 0);
+            } else if (session.get("autoBreakMinutes") != null) {
+                // день без смены — перерыв, сохранённый при 退勤 (правила его не меняют)
+                officialBreakMinutes = (Integer) session.get("autoBreakMinutes");
             } else if (officialIn != null && officialOut != null) {
                 long grossMin = Duration.between(officialIn, officialOut).toMinutes();
                 officialBreakMinutes = autoBreakMinutes((int) grossMin, breakRules);
@@ -772,6 +780,7 @@ public class ReportService {
                         case CLOCK_OUT   -> {
                             if (current != null) {
                                 current.put("clockOut", toJstIso(r.getRecordedAt()));
+                                current.put("autoBreakMinutes", r.getAutoBreakMinutes());
                                 daySessions.add(current);
                                 current = null;
                             }

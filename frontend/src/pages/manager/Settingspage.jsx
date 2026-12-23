@@ -533,6 +533,97 @@ function NotificationsBlock({ canEdit }) {
   );
 }
 
+/* ─── 残業設定 (менять может только ADMIN) ─────────────────── */
+const OT_HOURS   = Array.from({ length: 17 }, (_, i) => i);      // 0〜16 時間
+const OT_MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);  // 0, 5 … 55 分
+
+function fmtHourMin(mins) {
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return m === 0 ? `${h}時間` : `${h}時間${m}分`;
+}
+
+function OvertimeBlock({ canEdit }) {
+  const [saved, setSaved]     = useState(null);   // минуты из сервера
+  const [hours, setHours]     = useState(7);
+  const [minutes, setMinutes] = useState(40);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving]   = useState(false);
+  const [err, setErr]         = useState("");
+  const [okMsg, setOkMsg]     = useState("");
+  const msgTimer = useRef(null);
+  useEffect(() => () => clearTimeout(msgTimer.current), []);
+
+  function apply(mins) {
+    setSaved(mins);
+    setHours(Math.floor(mins / 60));
+    setMinutes(mins % 60);
+  }
+
+  useEffect(() => {
+    setLoading(true);
+    api.settingsWorkGet()
+      .then(r => apply(r?.overtimeThresholdMinutes ?? 460))
+      .catch(e => setErr(e.message || "読み込みエラー"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const value = hours * 60 + minutes;
+  const minuteOptions = OT_MINUTES.includes(minutes) ? OT_MINUTES : [...OT_MINUTES, minutes].sort((a, b) => a - b);
+
+  async function save() {
+    setSaving(true); setErr(""); setOkMsg("");
+    try {
+      const r = await api.settingsWorkSet(value);
+      apply(r?.overtimeThresholdMinutes ?? value);
+      setOkMsg("保存しました");
+      clearTimeout(msgTimer.current);
+      msgTimer.current = setTimeout(() => setOkMsg(""), 2000);
+    } catch (e) {
+      setErr(e.message || "保存エラー");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const base = saved ?? value;
+  return (
+    <Block icon={<IcoClock />} title="残業設定" err={err} ok={okMsg}
+      hint="勤怠管理の「残業」は、1日の実働時間からこの所定労働時間を引いた時間です。シフトの有無に関係なく、全スタッフ共通で計算します。">
+      {loading ? (
+        <div className={styles.empty}>読み込み中...</div>
+      ) : (
+        <div className={styles.otWrap}>
+          <div className={styles.subTitle}>所定労働時間（1日）</div>
+          {canEdit ? (
+            <div className={styles.timeRow}>
+              <select className={cx(styles.input, styles.otSelect)} value={hours}
+                onChange={e => setHours(Number(e.target.value))} aria-label="時間">
+                {OT_HOURS.map(h => <option key={h} value={h}>{h}</option>)}
+              </select>
+              <span className={styles.otUnit}>時間</span>
+              <select className={cx(styles.input, styles.otSelect)} value={minutes}
+                onChange={e => setMinutes(Number(e.target.value))} aria-label="分">
+                {minuteOptions.map(m => <option key={m} value={m}>{String(m).padStart(2, "0")}</option>)}
+              </select>
+              <span className={styles.otUnit}>分</span>
+              <button type="button" className={styles.saveBtn} onClick={save}
+                disabled={saving || value === saved}>
+                <IcoSave />{saving ? "保存中..." : "保存"}
+              </button>
+            </div>
+          ) : (
+            <div className={styles.otValue}>{fmtHourMin(base)}</div>
+          )}
+          <div className={styles.otExample}>
+            例：実働 {fmtHourMin(base + 80)} → 残業 <b>1時間20分</b>／実働 {fmtHourMin(Math.max(base - 60, 0))} → 残業なし
+          </div>
+          {!canEdit && <div className={styles.subHint}>変更できるのは管理者（ADMIN）のみです。</div>}
+        </div>
+      )}
+    </Block>
+  );
+}
+
 /* ─── 権限 (ADMIN専用) ──────────────────────────────────── */
 // ВНИМАНИЕ: синхронизируется вручную с enum Permission на бэкенде
 const PERMISSION_GROUPS = [
@@ -876,7 +967,6 @@ export default function SettingsPage({ view, onNavigate, onLogout, permissions =
 
   const showNotifications = has("NOTIFICATION_VIEW");
   const showRoles = isAdmin;
-  const nothing = masterBlocks.length === 0 && !showNotifications && !showRoles;
 
   return (
     <ManagerLayout name={name} view={view} onNavigate={onNavigate} onLogout={onLogout}>
@@ -910,7 +1000,6 @@ export default function SettingsPage({ view, onNavigate, onLogout, permissions =
 
         {/* ══ Контент ══ */}
         <div className={styles.content}>
-          {nothing && <div className={styles.empty}>表示できる設定項目がありません</div>}
 
           {masterBlocks.length > 0 && (
             <Section id="master" icon={<IcoDb />} title="マスターデータ"
@@ -919,15 +1008,16 @@ export default function SettingsPage({ view, onNavigate, onLogout, permissions =
             </Section>
           )}
 
-          {(showNotifications || showRoles) && (
-            <Section id="system" icon={<IcoGear />} title="システム設定"
-              sub={showRoles ? "メール通知と、ロールごとの権限の設定です" : "メール通知の設定です"}>
-              <div className={cx(styles.systemRow, showNotifications && showRoles && styles.systemRowTwo)}>
-                {showNotifications && <NotificationsBlock canEdit={has("NOTIFICATION_EDIT")} />}
+          <Section id="system" icon={<IcoGear />} title="システム設定"
+            sub={showRoles ? "メール通知・残業・ロールごとの権限の設定です" : "メール通知と残業の設定です"}>
+            <div className={cx(styles.systemRow, showNotifications && styles.systemRowTwo)}>
+              {showNotifications && <NotificationsBlock canEdit={has("NOTIFICATION_EDIT")} />}
+              <div className={styles.systemCol}>
+                <OvertimeBlock canEdit={isAdmin} />
                 {showRoles && <RolesBlock onAskDelete={setConfirm} />}
               </div>
-            </Section>
-          )}
+            </div>
+          </Section>
         </div>
       </div>
 

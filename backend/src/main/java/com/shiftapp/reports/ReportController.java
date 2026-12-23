@@ -91,12 +91,14 @@ public class ReportController {
         List<Long> userIds = body != null ? body.userIds() : null;
         List<String> visibleColumns = body != null ? body.visibleColumns() : null;
 
-        byte[] data = reportService.generateAttendanceSessions(user.getRestaurantId(), from, to, userIds, visibleColumns);
+        Integer otThreshold = body != null ? body.overtimeThresholdMinutes() : null;
+        byte[] data = reportService.generateAttendanceSessions(user.getRestaurantId(), from, to, userIds, visibleColumns, otThreshold);
         String filename = "勤怠リスト_" + from + "_" + to + ".xlsx";
         return xlsxResponse(data, filename);
     }
 
-    public record AttendanceSessionsExportRequest(List<Long> userIds, List<String> visibleColumns) {}
+    public record AttendanceSessionsExportRequest(List<Long> userIds, List<String> visibleColumns,
+        Integer overtimeThresholdMinutes) {}
 
     /**
      * POST /api/manager/reports/shift/filtered
@@ -229,9 +231,10 @@ public class ReportController {
         List<String> columns    = body != null ? body.columns()  : null;   // null = все колонки
         List<String> rows       = body != null ? body.rows()     : null;   // null = все строки
         boolean      showColors = body == null || body.showColors() == null || body.showColors();
+        Integer      otThreshold = body != null ? body.overtimeThresholdMinutes() : null;   // 所定労働時間（1日）
 
         byte[] data = reportService.generateAttendanceTimesheetFiltered(
-                user.getRestaurantId(), from, to, userIds, columns, rows, showColors);
+                user.getRestaurantId(), from, to, userIds, columns, rows, showColors, otThreshold);
         String filename = "勤怠集計_" + from + "_" + to + ".xlsx";
         return xlsxResponse(data, filename);
     }
@@ -242,7 +245,8 @@ public class ReportController {
      * rows — in/out/gross/break/work/note; showColors — цветовые подсказки 出勤/退勤
      */
     public record AttendanceTimesheetExportRequest(
-            List<Long> userIds, List<String> columns, List<String> rows, Boolean showColors) {}
+        List<Long> userIds, List<String> columns, List<String> rows, Boolean showColors,
+        Integer overtimeThresholdMinutes) {}
 
     /**
      * GET /api/manager/reports/attendance/list?ym=2026-07

@@ -219,7 +219,7 @@ function mergeStatusMap(prev, next) {
 function applyPunchLocally(prev, recordType, photoBase64, serverTime) {
   const time = typeof serverTime === "string" && serverTime ? serverTime : new Date().toISOString();
   const base = prev || {};
-  const record = { type: recordType, time };
+  const record = { type: recordType, time, photoPath: photoBase64 || null };
   const records = [...(base.records || []), record];
   const lastPhotoPath = photoBase64 || base.lastPhotoPath;
   switch (recordType) {
@@ -508,7 +508,7 @@ function KioskLogin({ onLoggedIn }) {
     <div className={styles.loginPage}>
       <form onSubmit={handleSubmit} className={styles.loginForm}>
         <div className={styles.loginHead}>
-          <div className={styles.loginTitle}>HannoSHIFT</div>
+          <div className={styles.loginTitle}>Hanno シフト</div>
           <div className={styles.loginSub}>勤怠端末ログイン</div>
         </div>
         <label className={styles.loginLabel}>
@@ -824,9 +824,17 @@ function PunchPopup({ staff, statusInfo, onClose, onSuccess, onUnauthorized }) {
               <div className={styles.pRecords}>
                 {statusInfo.records.map((r, i) => (
                   <div key={i} className={styles.recRow}>
-                    <span className={styles.pRecLabel}>{getActionLabel(r.type)}</span>
-                    <span className={styles.recTime}>{formatTime(r.time)}</span>
-                  </div>
+                  {/* фото, снятое при этой отметке — видно, кто отметился */}
+                  <span className={styles.recPhoto}>
+                    {r.photoPath ? (
+                      <img src={r.photoPath} alt="" className={styles.coverImg} loading="lazy" decoding="async" />
+                    ) : (
+                      <UserIcon size={isMobile ? 20 : 24} />
+                    )}
+                  </span>
+                  <span className={cx(styles.recType, styles[ACTION_CLASS[r.type]])}>{getActionLabel(r.type)}</span>
+                  <span className={styles.recTime}>{formatTime(r.time)}</span>
+                </div>
                 ))}
               </div>
             )}
@@ -1217,7 +1225,7 @@ function KioskApp({ onLogout }) {
               {renderMenu(true)}
             </div>
 
-            <div className={styles.mTitle}>HannoSHIFT</div>
+            <div className={styles.mTitle}>Hanno シフト</div>
 
             <div className={styles.mHeaderRight}>
               {renderWifi()}
@@ -1238,7 +1246,7 @@ function KioskApp({ onLogout }) {
             <TabletHeaderClock />
           </div>
 
-          <div className={styles.tTitle}>HannoSHIFT</div>
+          <div className={styles.tTitle}>Hanno シフト</div>
 
           <div className={styles.tHeaderRight}>
             <button onClick={() => loadData(true)} aria-label="refresh" className={styles.iconBtn}>

@@ -8,6 +8,7 @@ import com.shiftapp.preferences.Preference;
 import com.shiftapp.preferences.PreferenceRepository;
 import com.shiftapp.preferences.ShiftSlot;
 import com.shiftapp.restaurants.RestaurantRepository;
+import com.shiftapp.settings.breakrule.BreakCalcService;
 import com.shiftapp.settings.department.Department;
 import com.shiftapp.users.User;
 import com.shiftapp.users.UserRepository;
@@ -43,12 +44,15 @@ public class KioskService {
     private final RestaurantRepository restaurantRepository;
     private final PreferenceRepository preferenceRepository;
     private final NotificationMailService notificationMailService;
+    private final BreakCalcService breakCalcService;
 
     public KioskService(TimeRecordRepository timeRecordRepository,
                         UserRepository userRepository,
                         RestaurantRepository restaurantRepository,
                         PreferenceRepository preferenceRepository,
-                        NotificationMailService notificationMailService) {
+                        NotificationMailService notificationMailService,
+                        BreakCalcService breakCalcService) {
+        this.breakCalcService = breakCalcService;
         this.timeRecordRepository = timeRecordRepository;
         this.userRepository       = userRepository;
         this.restaurantRepository = restaurantRepository;
@@ -183,7 +187,7 @@ public class KioskService {
 
     private List<StaffStatusResponse.TimeRecordEntry> toEntries(List<KioskRecordRow> rows) {
         return rows.stream()
-            .map(r -> new StaffStatusResponse.TimeRecordEntry(r.recordType().name(), r.recordedAt()))
+            .map(r -> new StaffStatusResponse.TimeRecordEntry(r.recordType().name(), r.recordedAt(), r.photoPath()))
             .toList();
     }
 
@@ -218,11 +222,12 @@ public class KioskService {
 
         // Для CLOCK_OUT/BREAK_START/BREAK_END — берём workDate из последнего CLOCK_IN
         LocalDate workDate = today;
+        Instant lastClockIn = null;
         if (type != TimeRecordType.CLOCK_IN) {
-            workDate = timeRecordRepository
-                .findFirstByUser_IdAndRecordTypeOrderByRecordedAtDesc(req.getUserId(), TimeRecordType.CLOCK_IN)
-                .map(TimeRecord::getWorkDate)
-                .orElse(today);
+            var lastIn = timeRecordRepository
+                .findFirstByUser_IdAndRecordTypeOrderByRecordedAtDesc(req.getUserId(), TimeRecordType.CLOCK_IN);
+            workDate    = lastIn.map(TimeRecord::getWorkDate).orElse(today);
+            lastClockIn = lastIn.map(TimeRecord::getRecordedAt).orElse(null);
         }
 
         // Сохраняем фото если есть
@@ -238,6 +243,12 @@ public class KioskService {
         record.setRecordedAt(now);
         record.setWorkDate(workDate);
         record.setPhotoPath(photoPath);
+
+        // 退勤 — запоминаем перерыв по ТЕКУЩИМ 休憩ルール (нужен для дня без смены; правила его потом не меняют)
+        if (type == TimeRecordType.CLOCK_OUT && lastClockIn != null) {
+            record.setAutoBreakMinutes(BreakCalcService.byPunches(
+                lastClockIn, now, breakCalcService.rules(user.getRestaurant().getId())));
+        }
 
         TimeRecord saved = timeRecordRepository.save(record);
 

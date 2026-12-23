@@ -5,6 +5,7 @@ import com.shiftapp.preferences.Preference;
 import com.shiftapp.preferences.PreferenceRepository;
 import com.shiftapp.preferences.ShiftSlot;
 import com.shiftapp.restaurants.Restaurant;
+import com.shiftapp.settings.breakrule.BreakCalcService;
 import com.shiftapp.users.UserRepository;
 import com.shiftapp.weeks.WeekService;
 import jakarta.persistence.EntityManager;
@@ -22,16 +23,19 @@ public class StaffMonthController {
     private final MonthStatusRepository  monthStatusRepo;
     private final PreferenceRepository   preferenceRepo;
     private final UserRepository         userRepository;
+    private final BreakCalcService       breakCalcService;
 
     @PersistenceContext
     private EntityManager em;
 
     public StaffMonthController(MonthStatusRepository monthStatusRepo,
                                 PreferenceRepository preferenceRepo,
-                                UserRepository userRepository) {
-        this.monthStatusRepo = monthStatusRepo;
-        this.preferenceRepo  = preferenceRepo;
-        this.userRepository  = userRepository;
+                                UserRepository userRepository,
+                                BreakCalcService breakCalcService) {
+        this.monthStatusRepo  = monthStatusRepo;
+        this.preferenceRepo   = preferenceRepo;
+        this.userRepository   = userRepository;
+        this.breakCalcService = breakCalcService;
     }
 
     /* ── GET /api/staff/month?month=YYYY-MM ── */
@@ -108,6 +112,8 @@ public class StaffMonthController {
                 .findByRestaurant_IdAndYearMonthAndHalf(restaurantId, req.getMonth(), 2)
                 .map(MonthStatus::getStatus).orElse("RECEIVING");
 
+        var breakRules = breakCalcService.rules(restaurantId);   // перерыв → число по текущим правилам
+
         for (var d : req.getDays()) {
             LocalDate date = LocalDate.parse(d.getDate());
             int half = date.getDayOfMonth() <= 15 ? 1 : 2;
@@ -132,6 +138,7 @@ public class StaffMonthController {
                 slot.setEndTime(LocalTime.parse(d.getEndTime()));
                 slot.setLast(false);
                 slot.setWorkplace(null);
+                breakCalcService.freezeSlot(slot, breakRules);
                 p.getSlots().add(slot);
             }
             preferenceRepo.save(p);
